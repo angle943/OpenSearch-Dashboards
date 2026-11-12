@@ -39,6 +39,8 @@ import { Config } from '../../lib';
 import { ExtractNodeBuilds } from './extract_node_builds_task';
 import { getRequiredVersion } from './node_download_info';
 
+jest.mock('../../lib/node_version');
+
 jest.mock('../../lib/fs');
 jest.mock('../../lib/get_build_number');
 

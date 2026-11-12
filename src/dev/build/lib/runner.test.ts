@@ -39,6 +39,8 @@ import { createRunner } from './runner';
 import { Build } from './build';
 import { isErrorLogged, markErrorLogged } from './errors';
 
+jest.mock('./node_version');
+
 jest.mock('./version_info');
 
 const testWriter = new ToolingLogCollectingWriter();

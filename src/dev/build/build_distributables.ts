@@ -53,6 +53,7 @@ export async function buildDistributables(log: ToolingLog, options: BuildOptions
   log.verbose('building distributables with options:', options);
 
   const config = await Config.create(options);
+  log.info(`bundling Node.js ${config.getNodeVersion()}`);
 
   const run = createRunner({
     config,

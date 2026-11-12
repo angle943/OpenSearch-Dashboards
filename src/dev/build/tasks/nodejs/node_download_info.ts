@@ -29,13 +29,8 @@
  */
 
 import { basename, resolve } from 'path';
-// @ts-expect-error TS7016 TODO(ts-error): fixme
-import fetch from 'node-fetch';
-import semver from 'semver';
 
 import { Config, Platform } from '../../lib';
-
-const NODE_RANGE_CACHE: { [key: string]: string } = {};
 
 export async function getNodeDownloadInfo(config: Config, platform: Platform) {
   const version = getRequiredVersion(config);
@@ -79,26 +74,6 @@ export async function getNodeVersionDownloadInfo(
     extractDir,
     version,
   };
-}
-
-export async function getLatestNodeVersion(config: Config) {
-  const range = config.getNodeRange();
-  // Check cache and return if known
-  if (NODE_RANGE_CACHE[range]) return NODE_RANGE_CACHE[range];
-
-  const releaseDoc = await fetch('https://nodejs.org/dist/index.json');
-  const releaseList: [{ version: string }] = await releaseDoc.json();
-  const releases = releaseList.map(({ version }) => version.replace(/^v/, ''));
-  const maxVersion = semver.maxSatisfying(releases, range);
-
-  if (!maxVersion) {
-    throw new Error(`Cannot find a version of Node.js that satisfies ${range}.`);
-  }
-
-  // Cache it
-  NODE_RANGE_CACHE[range] = maxVersion;
-
-  return maxVersion;
 }
 
 export const getRequiredVersion = (config: Config) => {

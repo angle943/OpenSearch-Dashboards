@@ -35,6 +35,7 @@ import loadJsonFile from 'load-json-file';
 import { readFile } from 'fs/promises';
 
 import { getVersionInfo, VersionInfo } from './version_info';
+import { resolveNodeVersion } from './node_version';
 import {
   PlatformName,
   PlatformArchitecture,
@@ -69,15 +70,17 @@ export class Config {
     const pkgPath = resolve(__dirname, '../../../../package.json');
     const pkg: Package = loadJsonFile.sync(pkgPath);
 
+    // `.node-version` may be a range (e.g. `26`), resolved to the newest matching release
     const nodeVersionPath = resolve(__dirname, '../../../../.node-version');
-    const nodeVersionContent = (await readFile(nodeVersionPath, 'utf8'))?.trim?.();
+    const nodeVersionSpec = (await readFile(nodeVersionPath, 'utf8')).trim();
+    const nodeVersion = await resolveNodeVersion(nodeVersionSpec, pkg.engines.node);
 
     return new Config(
       targetAllPlatforms,
       targetPlatforms,
       pkg,
       pkg.engines.node,
-      nodeVersionContent,
+      nodeVersion,
       dirname(pkgPath),
       await getVersionInfo({
         isRelease,
@@ -114,7 +117,7 @@ export class Config {
   }
 
   /**
-   * Get the node version required by OpenSearch Dashboards
+   * Get the exact Node.js version bundled into the build
    */
   getNodeVersion() {
     return this.nodeVersion;

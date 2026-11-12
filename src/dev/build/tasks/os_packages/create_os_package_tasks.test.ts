@@ -12,6 +12,8 @@ import { CreateDebArmPackage, CreateDebPackage, CreateRpmPackage, CreateRpmArmPa
 
 import { Build, Config } from '../../lib';
 
+jest.mock('../../lib/node_version');
+
 jest.mock('./run_fpm');
 jest.mock('./docker_generator');
 

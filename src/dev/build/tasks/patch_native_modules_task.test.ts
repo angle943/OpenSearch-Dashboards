@@ -12,6 +12,8 @@ import {
 import { Build, Config, read, download, untar, gunzip } from '../lib';
 import { createPatchNativeModulesTask } from './patch_native_modules_task';
 
+jest.mock('../lib/node_version');
+
 const log = new ToolingLog();
 const testWriter = new ToolingLogCollectingWriter();
 log.setWriters([testWriter]);

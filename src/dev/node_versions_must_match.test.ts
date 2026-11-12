@@ -35,7 +35,8 @@ import { promisify } from 'util';
 const readFile = promisify(fs.readFile);
 import expect from '@osd/expect';
 
-// ToDo: `.node-version` seems to exist for no good reason; find out if we can get rid of it and this test.
+// `.node-version` is what release builds bundle: an exact version, or a range (e.g. `26`) that
+// the build resolves to the newest matching release.
 describe('All configs should use a single version of Node', () => {
   it('should compare .node-version and .nvmrc', async () => {
     const [nodeVersion, nvmrc] = await Promise.all([
@@ -43,13 +44,13 @@ describe('All configs should use a single version of Node', () => {
       readFile('./.nvmrc', { encoding: 'utf8' }),
     ]);
 
-    expect(semver.major(nodeVersion.trim())).to.be(Number(nvmrc.trim()));
+    expect(semver.minVersion(nodeVersion.trim())!.major).to.be(Number(nvmrc.trim()));
   });
 
   it('should compare .node-version and engines.node from package.json', async () => {
     const nodeVersion = await readFile('./.node-version', {
       encoding: 'utf8',
     });
-    expect(semver.satisfies(nodeVersion.trim(), engines.node)).to.be(true);
+    expect(semver.subset(nodeVersion.trim(), engines.node)).to.be(true);
   });
 });

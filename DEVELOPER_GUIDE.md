@@ -74,11 +74,17 @@ The project uses multiple files to manage the Node.js version for different purp
 
 | File | Format | Purpose | When to update |
 |------|--------|---------|----------------|
-| `.node-version` | Exact version (e.g. `26.13.1`) | Used by the build system to download Node.js binaries for release builds | Patch, minor, and major bumps |
+| `.node-version` | Major version (e.g. `26`) or an exact version | Selects the Node.js binary bundled into release builds. A major version or range resolves to the newest matching release from nodejs.org at build time | Major version bumps, or to pin an exact version |
 | `.nvmrc` | Major version only (e.g. `26`) | Used by nvm and GitHub Actions CI for development | Major version bumps only |
 | `package.json` `engines.node` | Semver range | Validates compatible Node.js versions | Major version bumps only |
 
 At startup OpenSearch Dashboards only checks `engines.node` (`^26.0.0`), so any Node.js 26.x release can run it. `.node-version` only selects the binary bundled into release artifacts; packagers who provide their own Node.js 26 runtime do not need to match it.
+
+The build logs the version it bundles (`bundling Node.js 26.x.y`). To rebuild with a specific runtime, for example the one a release candidate was tested on, set `OSD_NODE_VERSION` to an exact version:
+
+```bash
+OSD_NODE_VERSION=26.13.1 yarn build
+```
 
 ### Fork and clone OpenSearch Dashboards
 

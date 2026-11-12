@@ -38,6 +38,8 @@ import { Config, Platform } from '../../lib';
 import { DownloadNodeBuilds } from './download_node_builds_task';
 import { stripAnsiSnapshotSerializer } from '../../../../core/test_helpers/strip_ansi_snapshot_serializer';
 
+jest.mock('../../lib/node_version');
+
 jest.mock('./node_shasums');
 jest.mock('./node_download_info');
 jest.mock('../../lib/download');

@@ -37,6 +37,8 @@ import { createAbsolutePathSerializer } from '@osd/dev-utils';
 import pkg from '../../../../package.json';
 import { Config } from './config';
 
+jest.mock('./node_version');
+
 jest.mock('./version_info', () => ({
   getVersionInfo: () => ({
     buildSha: 'abc1234',

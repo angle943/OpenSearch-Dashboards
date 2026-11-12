@@ -37,14 +37,15 @@ import {
 import { Config, Platform } from '../../lib';
 import { VerifyExistingNodeBuilds } from './verify_existing_node_builds_task';
 
+jest.mock('../../lib/node_version');
+
 jest.mock('./node_shasums');
 jest.mock('./node_download_info');
 jest.mock('../../lib/fs');
 jest.mock('../../lib/get_build_number');
 
 const { getNodeShasums } = jest.requireMock('./node_shasums');
-const { getNodeDownloadInfo, getLatestNodeVersion, getRequiredVersion } =
-  jest.requireMock('./node_download_info');
+const { getNodeDownloadInfo, getRequiredVersion } = jest.requireMock('./node_download_info');
 const { getFileHash } = jest.requireMock('../../lib/fs');
 
 const log = new ToolingLog();
@@ -82,8 +83,6 @@ async function setup(actualShaSums?: Record<string, string>) {
       version: '<node version>',
     };
   });
-
-  getLatestNodeVersion.mockReturnValue('<node version>');
 
   getRequiredVersion.mockReturnValue('<node version>');
 
