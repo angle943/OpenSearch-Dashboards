@@ -76,6 +76,14 @@ export function registerPPLStreamRoutes(router: IRouter, logger: Logger) {
           profile: schema.maybe(schema.boolean()),
           highlight: schema.maybe(schema.any()),
           withLongNumeralsSupport: schema.maybe(schema.boolean()),
+          histogram: schema.maybe(
+            schema.object({
+              field: schema.string({ minLength: 1, maxLength: 256 }),
+              span: schema.string({ minLength: 2, maxLength: 16 }),
+              from: schema.number({ min: 0 }),
+              to: schema.number({ min: 0 }),
+            })
+          ),
         }),
         query: schema.object({ dataSourceId: schema.maybe(schema.string()) }),
       },
@@ -111,6 +119,7 @@ export function registerPPLStreamRoutes(router: IRouter, logger: Logger) {
             keep_alive: req.body.keepAlive ?? DEFAULT_KEEP_ALIVE,
             ...(req.body.profile && { profile: true }),
             ...(req.body.highlight && { highlight: req.body.highlight }),
+            ...(req.body.histogram && { histogram: req.body.histogram }),
           },
         });
 

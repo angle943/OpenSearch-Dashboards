@@ -4,7 +4,10 @@
  */
 
 import { createAsyncThunk } from '@reduxjs/toolkit';
-import type { PPLStreamSnapshot } from '../../../../../../query_enhancements/common';
+import type {
+  PPLStreamHistogramRequest,
+  PPLStreamSnapshot,
+} from '../../../../../../query_enhancements/common';
 import {
   isTerminalPPLStreamStatus,
   PPL_STREAM_UNKNOWN,
@@ -55,6 +58,19 @@ export interface ExecuteStreamingQueryArgs {
   runningResult?: boolean;
   dataSourceId?: string;
   onFirstRows?: () => void;
+  /**
+   * Asks the engine for a time-sliced scan, whose responses also carry the hit counts of the range
+   * scanned so far. They are published under `cacheKey` as the histogram, so the chart and the table
+   * always describe the same part of the data.
+   */
+  rangeHistogram?: { cacheKey: string; aggId: string; request: PPLStreamHistogramRequest };
+}
+
+/** The part of the histogram's range scanned so far, kept on the histogram result for the chart. */
+export interface StreamingHistogramRange {
+  from: number;
+  to: number;
+  scannedFrom: number;
 }
 
 const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
@@ -113,6 +129,7 @@ export const executeStreamingQuery = createAsyncThunk<
       dataSourceId,
       isCurrent,
       onFirstRows,
+      rangeHistogram,
     },
     { dispatch, signal }
   ) => {
@@ -127,9 +144,55 @@ export const executeStreamingQuery = createAsyncThunk<
     let firstRowsReported = false;
     let bucketsShown = false;
 
+    const setRangeHistogramStatus = (status: QueryExecutionStatus) => {
+      if (!rangeHistogram || (isCurrent && !isCurrent())) return;
+      dispatch(
+        setIndividualQueryStatus({
+          cacheKey: rangeHistogram.cacheKey,
+          status: { status, elapsedMs: Date.now() - startedAt, startTime: startedAt },
+        })
+      );
+    };
+
+    const publishRangeHistogram = (snapshot: PPLStreamSnapshot, elapsedMs: number) => {
+      const histogram = snapshot.histogram;
+      if (!rangeHistogram || !histogram) return;
+      const buckets = histogram.buckets.map(([key, count]) => ({
+        key,
+        key_as_string: new Date(key).toISOString(),
+        doc_count: count,
+      }));
+      const streamingHistogram: StreamingHistogramRange = {
+        from: histogram.from,
+        to: histogram.to,
+        scannedFrom: histogram.scanned_from,
+      };
+      dispatch(
+        setResults({
+          cacheKey: rangeHistogram.cacheKey,
+          results: {
+            ...snapshotToSearchResult({
+              snapshot,
+              rows: [],
+              indexName,
+              elapsedMs,
+              histogram: { aggId: rangeHistogram.aggId, buckets },
+              // The chart renders nothing when hits.total is falsy, so an empty scan shows nothing.
+              totalOverride: histogram.hits,
+            }),
+            streamingHistogram,
+          } as ReturnType<typeof snapshotToSearchResult>,
+        })
+      );
+    };
+
     const publish = (snapshot: PPLStreamSnapshot, isPolling: boolean) => {
       if (isCurrent && !isCurrent()) return;
       const elapsedMs = Date.now() - startedAt;
+      publishRangeHistogram(snapshot, elapsedMs);
+      setRangeHistogramStatus(
+        isPolling ? QueryExecutionStatus.LOADING : QueryExecutionStatus.READY
+      );
 
       if (asHistogram) {
         const buckets = snapshotToHistogramBuckets(snapshot);
@@ -217,6 +280,7 @@ export const executeStreamingQuery = createAsyncThunk<
     const finalise = (aborted = false, interrupted = false) => {
       if (isCurrent && !isCurrent()) return;
       if (aborted || interrupted) dropRunningResult();
+      setRangeHistogramStatus(QueryExecutionStatus.READY);
       dispatch(
         setIndividualQueryStatus({
           cacheKey,
@@ -254,6 +318,7 @@ export const executeStreamingQuery = createAsyncThunk<
     const failWith = (error: NonNullable<QueryResultStatus['error']>) => {
       if (isCurrent && !isCurrent()) return;
       dropRunningResult();
+      setRangeHistogramStatus(QueryExecutionStatus.READY);
       dispatch(
         setIndividualQueryStatus({
           cacheKey,
@@ -281,6 +346,7 @@ export const executeStreamingQuery = createAsyncThunk<
           })
         );
       }
+      setRangeHistogramStatus(QueryExecutionStatus.LOADING);
 
       // The same formatter the non-streaming path hands to `convertResult`, so dates render
       // identically. Inside the try: if it fails nothing has been published, so the run reports
@@ -298,6 +364,7 @@ export const executeStreamingQuery = createAsyncThunk<
         withLongNumeralsSupport,
         // An aggregation job returns buckets, so profiling the plan says nothing useful about it.
         ...(asHistogram ? {} : { profile: services.queryProfilingEnabled }),
+        ...(rangeHistogram && { histogram: rangeHistogram.request }),
       });
 
       // Fast path: the query finished inside the submit timeout, so there is no job to poll.

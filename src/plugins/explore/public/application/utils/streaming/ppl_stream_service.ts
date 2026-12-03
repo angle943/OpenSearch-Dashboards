@@ -4,7 +4,10 @@
  */
 
 import { HttpSetup } from 'opensearch-dashboards/public';
-import type { PPLStreamSnapshot } from '../../../../../query_enhancements/common';
+import type {
+  PPLStreamHistogramRequest,
+  PPLStreamSnapshot,
+} from '../../../../../query_enhancements/common';
 import { PPL_STREAM_API } from './ppl_stream_constants';
 import { PPLStreamJobNotFoundError } from './ppl_stream_errors';
 
@@ -26,6 +29,8 @@ export interface SubmitStreamingQueryArgs {
   /** Search-highlight configuration; the engine returns matches in a `_highlight` column. */
   highlight?: Record<string, unknown>;
   withLongNumeralsSupport?: boolean;
+  /** Asks for a time-sliced scan whose responses carry the hit counts of the scanned range. */
+  histogram?: PPLStreamHistogramRequest;
 }
 
 export interface PollStreamingQueryArgs {
@@ -56,6 +61,7 @@ export class PPLStreamService {
     profile,
     highlight,
     withLongNumeralsSupport,
+    histogram,
   }: SubmitStreamingQueryArgs): Promise<PPLStreamSnapshot> {
     return this.http.post<PPLStreamSnapshot>(PPL_STREAM_API.SUBMIT, {
       body: JSON.stringify({
@@ -65,6 +71,7 @@ export class PPLStreamService {
         ...(profile && { profile }),
         ...(highlight && { highlight }),
         ...(withLongNumeralsSupport && { withLongNumeralsSupport }),
+        ...(histogram && { histogram }),
       }),
       ...(dataSourceId && { query: { dataSourceId } }),
       signal,

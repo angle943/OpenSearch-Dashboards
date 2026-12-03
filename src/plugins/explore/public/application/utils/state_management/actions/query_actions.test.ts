@@ -1952,6 +1952,63 @@ describe('Query Actions - Comprehensive Test Suite', () => {
         for (let i = 0; i < 20; i++) await Promise.resolve();
       };
 
+      describe('with a fixed-length histogram interval', () => {
+        const utilsMock = jest.requireMock('./utils');
+        let baseConfig: any;
+
+        beforeEach(() => {
+          flavorModule.getCurrentFlavor.mockResolvedValue('logs');
+          baseConfig = utilsMock.createHistogramConfigWithInterval();
+          utilsMock.createHistogramConfigWithInterval.mockReturnValue({
+            ...baseConfig,
+            aggs: { '2': { date_histogram: {} } },
+            finalInterval: '1h',
+          });
+        });
+
+        afterEach(() => utilsMock.createHistogramConfigWithInterval.mockReturnValue(baseConfig));
+
+        const histogramRuns = (dispatch: jest.Mock) =>
+          types(dispatch).filter((t: string) => t === 'query/executeHistogramQuery/pending');
+
+        it('asks the table stream for the histogram instead of running a second job', async () => {
+          const { dispatch } = start();
+          await flush();
+
+          expect(streamSpy).toHaveBeenCalledTimes(1);
+          const args = streamSpy.mock.calls[0][0];
+          expect(args.asHistogram).toBeUndefined();
+          expect(args.rangeHistogram).toMatchObject({
+            aggId: '2',
+            request: { field: 'endTime', span: '1h' },
+          });
+          expect(args.rangeHistogram.request.from).toBeLessThan(args.rangeHistogram.request.to);
+          expect(histogramRuns(dispatch)).toHaveLength(0);
+          finishTable();
+        });
+
+        it('runs the standard histogram query when the stream brought no histogram', async () => {
+          const { dispatch, promise } = start();
+          await flush();
+          finishTable();
+          await promise;
+          await flush();
+
+          expect(histogramRuns(dispatch)).toHaveLength(1);
+        });
+
+        it('runs no histogram query when the stream charted the range', async () => {
+          const { dispatch, promise } = start();
+          await flush();
+          state.results[streamSpy.mock.calls[0][0].rangeHistogram.cacheKey] = { hasResults: true };
+          finishTable();
+          await promise;
+          await flush();
+
+          expect(histogramRuns(dispatch)).toHaveLength(0);
+        });
+      });
+
       it('starts the Traces RED queries on the first rows, not when the stream ends', async () => {
         const { dispatch, promise, isSettled } = start();
         await flush();

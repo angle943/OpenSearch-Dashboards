@@ -123,6 +123,8 @@ export interface Chart {
   yAxisLabel?: Column['name'];
   ordered: Ordered;
   series?: HistogramSeries[];
+  /** While a range is still being scanned newest first: the counts before this time are not in yet. */
+  unscannedBefore?: number;
 }
 
 /**

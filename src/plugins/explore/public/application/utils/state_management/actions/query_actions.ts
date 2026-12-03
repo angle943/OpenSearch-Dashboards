@@ -16,7 +16,10 @@ import {
   IndexPatternField,
   IDataFrame,
   getDataSourceEngineCapabilities,
+  formatTimePickerDate,
+  TimeRange,
 } from '../../../../../../../../src/plugins/data/common';
+import type { PPLStreamHistogramRequest } from '../../../../../../query_enhancements/common';
 import { QueryExecutionStatus, QueryProgress } from '../types';
 import { setResults, clearResultsByKey, ISearchResult, IPrometheusSearchResult } from '../slices';
 import {
@@ -318,6 +321,19 @@ export const histogramResultsProcessor: HistogramDataProcessor = (
   return result;
 };
 
+/** Intervals the engine can slice on bucket boundaries: a fixed length of ms, s, m, h or d. */
+const FIXED_INTERVAL = /^\d+(ms|s|m|h|d)$/;
+
+/** The time range in epoch millis, resolved exactly as the query's WHERE clause resolves it. */
+const timeRangeMillis = (timeRange: TimeRange): { from: number; to: number } => {
+  const format = 'YYYY-MM-DD HH:mm:ss.SSS';
+  const { fromDate, toDate } = formatTimePickerDate(timeRange, format);
+  return {
+    from: moment.utc(fromDate, format).valueOf(),
+    to: moment.utc(toDate, format).valueOf(),
+  };
+};
+
 /**
  * Resolves streaming configuration for the current query, or undefined to use the standard
  * single-shot path. The histogram entry is present only when the dataset has a time field and the
@@ -331,6 +347,12 @@ const getStreamingConfig = async (
   | {
       tableQuery: string;
       histogram?: { cacheKey: string; aggId: string; queryString: string };
+      /** Set when the engine can return the histogram with the table rows, over the same range. */
+      rangeHistogram?: {
+        cacheKey: string;
+        aggId: string;
+        request: PPLStreamHistogramRequest;
+      };
     }
   | undefined
 > => {
@@ -388,8 +410,23 @@ const getStreamingConfig = async (
     // series are supported; the table still streams.
     if (state.queryEditor.breakdownField) return { tableQuery };
 
+    // A fixed-length interval can be sliced on bucket boundaries, so the engine scans the range
+    // newest first and returns each slice's rows and counts together.
+    const rangeHistogram = FIXED_INTERVAL.test(histogramConfig.finalInterval)
+      ? {
+          cacheKey: prepareHistogramCacheKey(query),
+          aggId,
+          request: {
+            field: timeFieldName,
+            span: histogramConfig.finalInterval,
+            ...timeRangeMillis(timeRange),
+          },
+        }
+      : undefined;
+
     return {
       tableQuery,
+      ...(rangeHistogram && { rangeHistogram }),
       histogram: {
         // No breakdown on this path (handled above), so the plain histogram cache key.
         cacheKey: prepareHistogramCacheKey(query),
@@ -589,6 +626,12 @@ export const executeQueries = createAsyncThunk<
         let abortTable: () => void = () => undefined;
         registerStreamingAbort(dataTableCacheKey, () => abortTable(), tableToken);
         streamingTable = true;
+        // The table run also carries the histogram when the engine can return both together.
+        const rangeHistogram = needsHistogramQuery ? streamingConfig.rangeHistogram : undefined;
+        if (rangeHistogram) {
+          // Owned by the table run, so a newer query supersedes it and clears its status.
+          registerStreamingAbort(rangeHistogram.cacheKey, () => abortTable(), tableToken);
+        }
         const run = dispatch(
           executeStreamingQuery({
             services,
@@ -598,12 +641,40 @@ export const executeQueries = createAsyncThunk<
             dataSourceId: query.dataset?.dataSource?.id,
             isCurrent: () => isCurrentStreamingRun(dataTableCacheKey, tableToken),
             onFirstRows: () => reportFirstRows(),
+            ...(rangeHistogram && { rangeHistogram }),
           })
         );
         abortTable = () => run.abort();
         run
-          .finally(() => unregisterStreamingAbort(dataTableCacheKey, tableToken))
+          .finally(() => {
+            unregisterStreamingAbort(dataTableCacheKey, tableToken);
+            if (rangeHistogram) unregisterStreamingAbort(rangeHistogram.cacheKey, tableToken);
+          })
           .catch(() => undefined);
+        if (rangeHistogram) {
+          streamedHistogram = true;
+          // An engine that ignores the histogram request returns rows only, so the chart falls back
+          // to the standard histogram query once the run is over.
+          run
+            .then((outcome) => {
+              const current = isCurrentStreamingRun(dataTableCacheKey, tableToken);
+              const after = getState();
+              const charted = !!after.results[rangeHistogram.cacheKey];
+              const stopped =
+                !!after.queryEditor.queryStatusMap[dataTableCacheKey]?.streaming?.aborted;
+              if (isStreamUnavailable(outcome) || (!charted && !stopped && current)) {
+                dispatch(
+                  executeHistogramQuery({
+                    services,
+                    cacheKey: histogramCacheKey,
+                    queryString,
+                    interval: state.legacy?.interval,
+                  })
+                );
+              }
+            })
+            .catch(() => undefined);
+        }
         // An engine without the async PPL API only fails at submit, with nothing rendered, so the
         // query is re-run on the standard path.
         promises.push(
@@ -624,7 +695,7 @@ export const executeQueries = createAsyncThunk<
         // transferred to compute them. In practice the chart arrives whole and later than the table:
         // the engine publishes on an output-row threshold, which for an aggregation means buckets, and
         // a histogram sized for a bar target never has enough of them to cross it.
-        if (streamingConfig.histogram && needsHistogramQuery) {
+        if (streamingConfig.histogram && needsHistogramQuery && !streamedHistogram) {
           const histogramKey = streamingConfig.histogram.cacheKey;
           const histogramToken = {};
           // Register before dispatch, as with the table run above, so the LOADING claim's

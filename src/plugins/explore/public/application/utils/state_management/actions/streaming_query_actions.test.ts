@@ -377,6 +377,66 @@ describe('executeStreamingQuery', () => {
     expect(results.map((r) => r.results.aggregations['2'].buckets.length)).toEqual([1, 0, 1]);
   });
 
+  describe('with a range histogram', () => {
+    const HOUR = 3_600_000;
+    const request = { field: '@timestamp', span: '1h', from: 0, to: 3 * HOUR - 1 };
+    const rangeHistogram = { cacheKey: 'histogram:ck', aggId: '2', request };
+    const withHistogram = (status: string, scannedFrom: number, buckets: Array<[number, number]>) =>
+      snapshot({
+        id: 'job-1',
+        status,
+        datarows: [['2026-09-15 10:00:00', 1]],
+        size: 1,
+        total: 1,
+        histogram: {
+          ...request,
+          scanned_from: scannedFrom,
+          hits: buckets.reduce((sum, [, count]) => sum + count, 0),
+          buckets,
+        },
+      });
+
+    it('asks for the histogram with the table query', async () => {
+      mockSubmit.mockResolvedValue(withHistogram('SUCCEEDED', 0, [[0, 1]]));
+
+      await run({ rangeHistogram });
+
+      expect(mockSubmit.mock.calls[0][0].histogram).toEqual(request);
+    });
+
+    it('publishes the counts of the scanned range with each response', async () => {
+      mockSubmit.mockResolvedValue(withHistogram('RUNNING', 3 * HOUR, []));
+      mockPoll
+        .mockResolvedValueOnce(withHistogram('RUNNING', 2 * HOUR, [[2 * HOUR, 4]]))
+        .mockResolvedValueOnce(
+          withHistogram('SUCCEEDED', 0, [
+            [0, 1],
+            [HOUR, 2],
+            [2 * HOUR, 4],
+          ])
+        );
+
+      const { results, statuses } = await run({ rangeHistogram });
+      const charted = results.filter((r) => r.cacheKey === 'histogram:ck').map((r) => r.results);
+
+      expect(charted.map((r) => r.aggregations['2'].buckets.length)).toEqual([0, 1, 3]);
+      expect(charted.map((r) => r.hits.total)).toEqual([0, 4, 7]);
+      expect(charted.map((r) => r.streamingHistogram.scannedFrom)).toEqual([3 * HOUR, 2 * HOUR, 0]);
+      // The table still gets its rows under its own key.
+      expect(results.some((r) => r.cacheKey === 'ck')).toBe(true);
+      const histogramStatuses = statuses.filter((s) => s.cacheKey === 'histogram:ck');
+      expect(histogramStatuses[histogramStatuses.length - 1].status.status).toBe('ready');
+    });
+
+    it('publishes no chart when the engine ignores the histogram request', async () => {
+      mockSubmit.mockResolvedValue(snapshot({ id: 'job-1', status: 'SUCCEEDED' }));
+
+      const { results } = await run({ rangeHistogram });
+
+      expect(results.filter((r) => r.cacheKey === 'histogram:ck')).toHaveLength(0);
+    });
+  });
+
   it('leaves aggregations alone when no histogram is configured', async () => {
     mockSubmit.mockResolvedValue(snapshot({ id: 'job-1' }));
     mockPoll.mockResolvedValue(snapshot({ id: 'job-1', status: 'SUCCEEDED' }));

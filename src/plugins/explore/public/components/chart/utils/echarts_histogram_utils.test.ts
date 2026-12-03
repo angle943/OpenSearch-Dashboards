@@ -9,6 +9,7 @@ import {
   findMinInterval,
   createNowMarkLine,
   createPartialDataMarkArea,
+  withUnscannedArea,
   truncateText,
   createTooltipFormatter,
   normalizeSeriesData,
@@ -804,6 +805,25 @@ describe('echarts_histogram_utils', () => {
 
       expect((spec.yAxis as any).splitLine.show).toBe(true);
       expect((spec.yAxis as any).splitLine.lineStyle.type).toBe('dashed');
+    });
+  });
+
+  describe('withUnscannedArea', () => {
+    it('leaves the mark area alone when the whole range is scanned', () => {
+      const area = createPartialDataMarkArea(0, 100, 10, 100, false);
+      expect(withUnscannedArea(area, 0, undefined, false)).toBe(area);
+      expect(withUnscannedArea(area, 0, 0, false)).toBe(area);
+    });
+
+    it('shades the range before the scan has reached', () => {
+      const shaded = withUnscannedArea(undefined, 0, 40, false);
+      expect(shaded?.data).toEqual([[{ xAxis: 0 }, { xAxis: 40 }]]);
+    });
+
+    it('adds the shading to a partial-bucket mark area', () => {
+      const area = createPartialDataMarkArea(0, 100, 10, 100, false);
+      const shaded = withUnscannedArea(area, 0, 40, false);
+      expect(shaded?.data).toEqual([...(area?.data as any[]), [{ xAxis: 0 }, { xAxis: 40 }]]);
     });
   });
 });

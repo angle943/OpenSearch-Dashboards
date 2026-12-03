@@ -198,6 +198,31 @@ export function createPartialDataMarkArea(
 }
 
 /**
+ * Adds a shaded area over the part of the range not scanned yet, `[domainMin, unscannedBefore)`, so
+ * empty bars there read as "not counted yet" rather than as zero.
+ */
+export function withUnscannedArea(
+  markArea: echarts.MarkAreaComponentOption | undefined,
+  domainMin: number,
+  unscannedBefore: number | undefined,
+  isDarkMode: boolean
+): echarts.MarkAreaComponentOption | undefined {
+  if (unscannedBefore === undefined || unscannedBefore <= domainMin) return markArea;
+  const area = [{ xAxis: domainMin }, { xAxis: unscannedBefore }];
+  if (markArea) {
+    return { ...markArea, data: [...((markArea.data as any[]) ?? []), area] as any };
+  }
+  return {
+    silent: true,
+    itemStyle: {
+      color: isDarkMode ? euiThemeVars.euiColorLightShade : euiThemeVars.euiColorDarkShade,
+      opacity: isDarkMode ? 0.6 : 0.2,
+    },
+    data: [area] as any,
+  };
+}
+
+/**
  * Truncates text to a maximum length and adds ellipsis
  */
 export function truncateText(text: string, maxLength: number): string {
@@ -434,13 +459,14 @@ export function createHistogramSpec(
 
   // Create mark annotations for the first series only
   const markLine = createNowMarkLine(domainEnd);
-  const markArea = createPartialDataMarkArea(
+  const partialArea = createPartialDataMarkArea(
     domainStart,
     domainEnd,
     domainMin,
     domainMax,
     isDarkMode
   );
+  const markArea = withUnscannedArea(partialArea, domainMin, chartData.unscannedBefore, isDarkMode);
 
   // Build series
   const series: Array<echarts.BarSeriesOption | echarts.LineSeriesOption> = [];

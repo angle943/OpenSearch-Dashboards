@@ -30,6 +30,22 @@ export interface PPLStreamError {
   suggestion?: string;
 }
 
+/** A time-sliced scan: `span` buckets of `field` over `[from, to]`, in epoch millis. */
+export interface PPLStreamHistogramRequest {
+  field: string;
+  span: string;
+  from: number;
+  to: number;
+}
+
+/** Hit counts per bucket for the part of the range scanned so far, `[scanned_from, to]`. */
+export interface PPLStreamHistogram extends PPLStreamHistogramRequest {
+  scanned_from: number;
+  hits: number;
+  /** `[bucket start in epoch millis, count]`. */
+  buckets: Array<[number, number]>;
+}
+
 export interface PPLStreamSnapshot {
   /** Absent when the query completed within `wait_for_completion_timeout` (nothing to poll). */
   id?: string;
@@ -49,6 +65,8 @@ export interface PPLStreamSnapshot {
   warnings?: Array<{ type: string; message: string; detail?: string }>;
   /** Requested with `profile: true`; `thread_pool` tells the UI it ran on the complex pool. */
   profile?: { thread_pool?: string };
+  /** Present on a time-sliced scan. */
+  histogram?: PPLStreamHistogram;
 }
 
 const TERMINAL: ReadonlySet<PPLStreamStatus> = new Set<PPLStreamStatus>([
