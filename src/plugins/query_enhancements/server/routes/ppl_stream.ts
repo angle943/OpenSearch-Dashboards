@@ -5,7 +5,7 @@
 
 import { schema } from '@osd/config-schema';
 import { IRouter, Logger } from '../../../../core/server';
-import { API, URI } from '../../common';
+import { API, PPL_STREAM_FIXED_SPAN, URI } from '../../common';
 import { requireFeature } from './require_feature';
 import { coerceStatusCode, DATASOURCE_UNAVAILABLE_MESSAGE, resolveOpenSearchClient } from '.';
 import { resolvePPLFetchSize } from '../utils';
@@ -77,12 +77,22 @@ export function registerPPLStreamRoutes(router: IRouter, logger: Logger) {
           highlight: schema.maybe(schema.any()),
           withLongNumeralsSupport: schema.maybe(schema.boolean()),
           histogram: schema.maybe(
-            schema.object({
-              field: schema.string({ minLength: 1, maxLength: 256 }),
-              span: schema.string({ minLength: 2, maxLength: 16 }),
-              from: schema.number({ min: 0 }),
-              to: schema.number({ min: 0 }),
-            })
+            schema.object(
+              {
+                field: schema.string({ minLength: 1, maxLength: 256 }),
+                span: schema.string({
+                  validate: (span) =>
+                    PPL_STREAM_FIXED_SPAN.test(span)
+                      ? undefined
+                      : 'must be a whole number of ms, s, m, h or d',
+                }),
+                from: schema.number({ min: 0 }),
+                to: schema.number({ min: 0 }),
+              },
+              {
+                validate: ({ from, to }) => (from < to ? undefined : 'from must be before to'),
+              }
+            )
           ),
         }),
         query: schema.object({ dataSourceId: schema.maybe(schema.string()) }),

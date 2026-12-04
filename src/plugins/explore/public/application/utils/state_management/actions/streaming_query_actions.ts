@@ -25,7 +25,7 @@ const LONG_NUMERALS_SETTING = 'data:withLongNumerals';
 import { QueryExecutionStatus, QueryResultStatus, StreamingQueryStatus } from '../types';
 import { RootState } from '../store';
 import { setIndividualQueryStatus } from '../slices/query_editor/query_editor_slice';
-import { clearResultsByKey, setResults } from '../slices';
+import { clearResultsByKey, setResults, StreamingHistogramRange } from '../slices';
 import { snapshotToHistogramBuckets } from '../../streaming/snapshot_to_histogram';
 import { StreamRowAccumulator } from '../../streaming/stream_row_accumulator';
 import { FieldValueFormatter, snapshotToSearchResult } from '../../streaming/snapshot_to_result';
@@ -61,16 +61,15 @@ export interface ExecuteStreamingQueryArgs {
   /**
    * Asks the engine for a time-sliced scan, whose responses also carry the hit counts of the range
    * scanned so far. They are published under `cacheKey` as the histogram, so the chart and the table
-   * always describe the same part of the data.
+   * always describe the same part of the data. `onUnsupported` runs once, on the first response
+   * without counts; from then on this run leaves `cacheKey` alone.
    */
-  rangeHistogram?: { cacheKey: string; aggId: string; request: PPLStreamHistogramRequest };
-}
-
-/** The part of the histogram's range scanned so far, kept on the histogram result for the chart. */
-export interface StreamingHistogramRange {
-  from: number;
-  to: number;
-  scannedFrom: number;
+  rangeHistogram?: {
+    cacheKey: string;
+    aggId: string;
+    request: PPLStreamHistogramRequest;
+    onUnsupported: () => void;
+  };
 }
 
 const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
@@ -143,9 +142,11 @@ export const executeStreamingQuery = createAsyncThunk<
     let jobId: string | undefined;
     let firstRowsReported = false;
     let bucketsShown = false;
+    // Cleared once a response shows the engine ignored the histogram request.
+    let rangeHistogramActive = !!rangeHistogram;
 
     const setRangeHistogramStatus = (status: QueryExecutionStatus) => {
-      if (!rangeHistogram || (isCurrent && !isCurrent())) return;
+      if (!rangeHistogram || !rangeHistogramActive || (isCurrent && !isCurrent())) return;
       dispatch(
         setIndividualQueryStatus({
           cacheKey: rangeHistogram.cacheKey,
@@ -155,8 +156,13 @@ export const executeStreamingQuery = createAsyncThunk<
     };
 
     const publishRangeHistogram = (snapshot: PPLStreamSnapshot, elapsedMs: number) => {
+      if (!rangeHistogram || !rangeHistogramActive) return;
       const histogram = snapshot.histogram;
-      if (!rangeHistogram || !histogram) return;
+      if (!histogram) {
+        rangeHistogramActive = false;
+        rangeHistogram.onUnsupported();
+        return;
+      }
       const buckets = histogram.buckets.map(([key, count]) => ({
         key,
         key_as_string: new Date(key).toISOString(),
@@ -181,7 +187,7 @@ export const executeStreamingQuery = createAsyncThunk<
               totalOverride: histogram.hits,
             }),
             streamingHistogram,
-          } as ReturnType<typeof snapshotToSearchResult>,
+          },
         })
       );
     };

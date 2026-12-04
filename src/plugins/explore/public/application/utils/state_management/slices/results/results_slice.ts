@@ -34,6 +34,13 @@ export interface QueryWarning {
   detail?: string;
 }
 
+/** The part of a histogram's range scanned so far, in epoch millis; `to` is inclusive. */
+export interface StreamingHistogramRange {
+  from: number;
+  to: number;
+  scannedFrom: number;
+}
+
 export interface ISearchResult extends SearchResponse<any> {
   elapsedMs: number;
   fieldSchema?: Array<Partial<IFieldType>>;
@@ -41,6 +48,8 @@ export interface ISearchResult extends SearchResponse<any> {
   /** Data frame meta as the search strategy returned it; keys belong to the strategy. */
   frameMeta?: Record<string, unknown>;
   warnings?: QueryWarning[];
+  /** Set on a histogram counted by a newest-first scan, while and after it runs. */
+  streamingHistogram?: StreamingHistogramRange;
 }
 
 export interface IPrometheusSearchResult extends ISearchResult {

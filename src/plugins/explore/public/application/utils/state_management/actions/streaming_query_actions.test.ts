@@ -380,7 +380,17 @@ describe('executeStreamingQuery', () => {
   describe('with a range histogram', () => {
     const HOUR = 3_600_000;
     const request = { field: '@timestamp', span: '1h', from: 0, to: 3 * HOUR - 1 };
-    const rangeHistogram = { cacheKey: 'histogram:ck', aggId: '2', request };
+    let onUnsupported: jest.Mock;
+    let rangeHistogram: {
+      cacheKey: string;
+      aggId: string;
+      request: typeof request;
+      onUnsupported: jest.Mock;
+    };
+    beforeEach(() => {
+      onUnsupported = jest.fn();
+      rangeHistogram = { cacheKey: 'histogram:ck', aggId: '2', request, onUnsupported };
+    });
     const withHistogram = (status: string, scannedFrom: number, buckets: Array<[number, number]>) =>
       snapshot({
         id: 'job-1',
@@ -428,12 +438,17 @@ describe('executeStreamingQuery', () => {
       expect(histogramStatuses[histogramStatuses.length - 1].status.status).toBe('ready');
     });
 
-    it('publishes no chart when the engine ignores the histogram request', async () => {
-      mockSubmit.mockResolvedValue(snapshot({ id: 'job-1', status: 'SUCCEEDED' }));
+    it('hands the chart back once when the engine ignores the histogram request', async () => {
+      mockSubmit.mockResolvedValue(snapshot({ id: 'job-1', status: 'RUNNING' }));
+      mockPoll.mockResolvedValue(snapshot({ id: 'job-1', status: 'SUCCEEDED' }));
 
-      const { results } = await run({ rangeHistogram });
+      const { results, statuses } = await run({ rangeHistogram });
 
+      expect(onUnsupported).toHaveBeenCalledTimes(1);
       expect(results.filter((r) => r.cacheKey === 'histogram:ck')).toHaveLength(0);
+      // Only the LOADING claim before submit; the standard histogram query owns the key after.
+      const histogramStatuses = statuses.filter((s) => s.cacheKey === 'histogram:ck');
+      expect(histogramStatuses.map((s) => s.status.status)).toEqual(['loading']);
     });
   });
 

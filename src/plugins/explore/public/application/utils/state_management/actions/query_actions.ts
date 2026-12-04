@@ -19,7 +19,10 @@ import {
   formatTimePickerDate,
   TimeRange,
 } from '../../../../../../../../src/plugins/data/common';
-import type { PPLStreamHistogramRequest } from '../../../../../../query_enhancements/common';
+import {
+  PPL_STREAM_FIXED_SPAN,
+  type PPLStreamHistogramRequest,
+} from '../../../../../../query_enhancements/common';
 import { QueryExecutionStatus, QueryProgress } from '../types';
 import { setResults, clearResultsByKey, ISearchResult, IPrometheusSearchResult } from '../slices';
 import {
@@ -321,16 +324,19 @@ export const histogramResultsProcessor: HistogramDataProcessor = (
   return result;
 };
 
-/** Intervals the engine can slice on bucket boundaries: a fixed length of ms, s, m, h or d. */
-const FIXED_INTERVAL = /^\d+(ms|s|m|h|d)$/;
-
-/** The time range in epoch millis, resolved exactly as the query's WHERE clause resolves it. */
-const timeRangeMillis = (timeRange: TimeRange): { from: number; to: number } => {
+/**
+ * Resolves a relative time range once, so the queries' WHERE clauses and the histogram request read
+ * the same instants rather than each resolving "now" on its own.
+ */
+const resolveTimeRange = (timeRange: TimeRange): { range: TimeRange; from: number; to: number } => {
   const format = 'YYYY-MM-DD HH:mm:ss.SSS';
   const { fromDate, toDate } = formatTimePickerDate(timeRange, format);
+  const from = moment.utc(fromDate, format).valueOf();
+  const to = moment.utc(toDate, format).valueOf();
   return {
-    from: moment.utc(fromDate, format).valueOf(),
-    to: moment.utc(toDate, format).valueOf(),
+    range: { from: new Date(from).toISOString(), to: new Date(to).toISOString() },
+    from,
+    to,
   };
 };
 
@@ -372,7 +378,9 @@ const getStreamingConfig = async (
     if ((await getCurrentFlavor(services)) === ExploreFlavor.Metrics) return undefined;
 
     const timeFieldName = query.dataset?.timeFieldName;
-    const timeRange = services.data.query.timefilter.timefilter.getTime();
+    const pickedTime = services.data.query.timefilter.timefilter.getTime();
+    const resolvedTime = pickedTime ? resolveTimeRange(pickedTime) : undefined;
+    const timeRange = resolvedTime?.range ?? pickedTime;
     const baseQuery = defaultPrepareQueryString(query);
 
     // The streaming path bypasses the interceptor, so apply the same enrichment here.
@@ -412,17 +420,19 @@ const getStreamingConfig = async (
 
     // A fixed-length interval can be sliced on bucket boundaries, so the engine scans the range
     // newest first and returns each slice's rows and counts together.
-    const rangeHistogram = FIXED_INTERVAL.test(histogramConfig.finalInterval)
-      ? {
-          cacheKey: prepareHistogramCacheKey(query),
-          aggId,
-          request: {
-            field: timeFieldName,
-            span: histogramConfig.finalInterval,
-            ...timeRangeMillis(timeRange),
-          },
-        }
-      : undefined;
+    const rangeHistogram =
+      resolvedTime && PPL_STREAM_FIXED_SPAN.test(histogramConfig.finalInterval)
+        ? {
+            cacheKey: prepareHistogramCacheKey(query),
+            aggId,
+            request: {
+              field: timeFieldName,
+              span: histogramConfig.finalInterval,
+              from: resolvedTime.from,
+              to: resolvedTime.to,
+            },
+          }
+        : undefined;
 
     return {
       tableQuery,
@@ -626,8 +636,22 @@ export const executeQueries = createAsyncThunk<
         let abortTable: () => void = () => undefined;
         registerStreamingAbort(dataTableCacheKey, () => abortTable(), tableToken);
         streamingTable = true;
-        // The table run also carries the histogram when the engine can return both together.
-        const rangeHistogram = needsHistogramQuery ? streamingConfig.rangeHistogram : undefined;
+        const runStandardHistogram = () =>
+          dispatch(
+            executeHistogramQuery({
+              services,
+              cacheKey: histogramCacheKey,
+              queryString,
+              interval: state.legacy?.interval,
+            })
+          );
+        // The table run also carries the histogram when the engine can return both together. An
+        // engine that ignores the request says so on its first response, and the chart then runs
+        // on the standard path while the table keeps streaming.
+        const rangeHistogram =
+          needsHistogramQuery && streamingConfig.rangeHistogram
+            ? { ...streamingConfig.rangeHistogram, onUnsupported: runStandardHistogram }
+            : undefined;
         if (rangeHistogram) {
           // Owned by the table run, so a newer query supersedes it and clears its status.
           registerStreamingAbort(rangeHistogram.cacheKey, () => abortTable(), tableToken);
@@ -653,25 +677,10 @@ export const executeQueries = createAsyncThunk<
           .catch(() => undefined);
         if (rangeHistogram) {
           streamedHistogram = true;
-          // An engine that ignores the histogram request returns rows only, so the chart falls back
-          // to the standard histogram query once the run is over.
+          // A submit that fails publishes nothing, so the chart runs on the standard path.
           run
             .then((outcome) => {
-              const current = isCurrentStreamingRun(dataTableCacheKey, tableToken);
-              const after = getState();
-              const charted = !!after.results[rangeHistogram.cacheKey];
-              const stopped =
-                !!after.queryEditor.queryStatusMap[dataTableCacheKey]?.streaming?.aborted;
-              if (isStreamUnavailable(outcome) || (!charted && !stopped && current)) {
-                dispatch(
-                  executeHistogramQuery({
-                    services,
-                    cacheKey: histogramCacheKey,
-                    queryString,
-                    interval: state.legacy?.interval,
-                  })
-                );
-              }
+              if (isStreamUnavailable(outcome)) runStandardHistogram();
             })
             .catch(() => undefined);
         }

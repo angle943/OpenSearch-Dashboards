@@ -92,6 +92,12 @@ describe('registerPPLStreamRoutes', () => {
       expect(await submitWith({ highlight })).toMatchObject({ highlight });
     });
 
+    it('forwards the histogram request', async () => {
+      const histogram = { field: '@timestamp', span: '1h', from: 0, to: 7_199_999 };
+      expect(await submitWith({ histogram })).toMatchObject({ histogram });
+      expect(await submitWith({})).not.toHaveProperty('histogram');
+    });
+
     it('uses the long-numerals client on submit when asked', async () => {
       const { submit } = setup();
       longNumeralsRequest.mockClear();
@@ -312,6 +318,24 @@ describe('registerPPLStreamRoutes', () => {
       expect(validateBody({ query: 'source=logs', keepAlive: '25h' })).toThrow(
         /must not exceed 86400000ms/
       );
+    });
+
+    const histogram = { field: '@timestamp', span: '1h', from: 0, to: 7_199_999 };
+
+    it('accepts a histogram over a fixed span', () => {
+      expect(validateBody({ query: 'source=logs', histogram })).not.toThrow();
+    });
+
+    it('rejects a histogram span that cannot be sliced on bucket boundaries', () => {
+      expect(
+        validateBody({ query: 'source=logs', histogram: { ...histogram, span: '1w' } })
+      ).toThrow(/ms, s, m, h or d/);
+    });
+
+    it('rejects a histogram whose range is empty', () => {
+      expect(
+        validateBody({ query: 'source=logs', histogram: { ...histogram, from: 10, to: 10 } })
+      ).toThrow(/from must be before to/);
     });
 
     it('rejects a zero duration', () => {

@@ -30,7 +30,6 @@ import {
 } from '../../application/utils/interfaces';
 import { TRACES_CHART_BAR_TARGET } from '../../application/utils/state_management/constants';
 import { QueryExecutionStatus } from '../../application/utils/state_management/types';
-import type { StreamingHistogramRange } from '../../application/utils/state_management/actions/streaming_query_actions';
 
 /**
  * Height the rendered chart settles at, per flavor, measured at 1600x1000. Reserved while the
@@ -161,8 +160,7 @@ export const DiscoverChartContainer = () => {
     }
     const processed = histogramResultsProcessor(rawResults, dataset, data, interval, uiSettings);
     // A newest-first scan in progress: shade the range whose counts are not in yet.
-    const range = (rawResults as { streamingHistogram?: StreamingHistogramRange })
-      .streamingHistogram;
+    const range = rawResults.streamingHistogram;
     if (range && processed.chartData && range.scannedFrom > range.from) {
       return {
         ...processed,

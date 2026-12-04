@@ -1987,20 +1987,20 @@ describe('Query Actions - Comprehensive Test Suite', () => {
           finishTable();
         });
 
-        it('runs the standard histogram query when the stream brought no histogram', async () => {
-          const { dispatch, promise } = start();
+        it('runs the standard histogram query as soon as the engine ignores the request', async () => {
+          const { dispatch } = start();
           await flush();
-          finishTable();
-          await promise;
+          streamSpy.mock.calls[0][0].rangeHistogram.onUnsupported();
           await flush();
 
+          // While the table is still streaming.
           expect(histogramRuns(dispatch)).toHaveLength(1);
+          finishTable();
         });
 
-        it('runs no histogram query when the stream charted the range', async () => {
+        it('runs no histogram query when the stream carried the counts', async () => {
           const { dispatch, promise } = start();
           await flush();
-          state.results[streamSpy.mock.calls[0][0].rangeHistogram.cacheKey] = { hasResults: true };
           finishTable();
           await promise;
           await flush();
