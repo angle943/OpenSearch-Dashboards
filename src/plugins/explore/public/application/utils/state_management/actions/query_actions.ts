@@ -19,10 +19,8 @@ import {
   formatTimePickerDate,
   TimeRange,
 } from '../../../../../../../../src/plugins/data/common';
-import {
-  PPL_STREAM_FIXED_SPAN,
-  type PPLStreamHistogramRequest,
-} from '../../../../../../query_enhancements/common';
+import type { PPLStreamHistogramRequest } from '../../../../../../query_enhancements/common';
+import { PPL_STREAM_FIXED_SPAN } from '../../streaming/ppl_stream_constants';
 import { QueryExecutionStatus, QueryProgress } from '../types';
 import { setResults, clearResultsByKey, ISearchResult, IPrometheusSearchResult } from '../slices';
 import {

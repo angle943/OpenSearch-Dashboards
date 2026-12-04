@@ -30,7 +30,10 @@ export interface PPLStreamError {
   suggestion?: string;
 }
 
-/** Spans a time-sliced scan can align on bucket boundaries: a whole number of ms, s, m, h or d. */
+/**
+ * Spans a time-sliced scan can align on bucket boundaries: a whole number of ms, s, m, h or d.
+ * Explore keeps a copy in `public/application/utils/streaming/ppl_stream_constants.ts`.
+ */
 export const PPL_STREAM_FIXED_SPAN = /^\d+(ms|s|m|h|d)$/;
 
 /** A time-sliced scan: `span` buckets of `field` over `[from, to]`, in epoch millis. */

@@ -22,6 +22,12 @@ export const PPL_STREAM_API = {
   JOB: '/api/enhancements/ppl/stream/job',
 } as const;
 
+/**
+ * Spans a time-sliced scan can align on bucket boundaries. Must match `PPL_STREAM_FIXED_SPAN` in
+ * `query_enhancements/common/ppl_stream_types.ts`, which the submit route validates against.
+ */
+export const PPL_STREAM_FIXED_SPAN = /^\d+(ms|s|m|h|d)$/;
+
 /** Any progress counter may be this when the engine cannot supply it for a given plan. */
 export const PPL_STREAM_UNKNOWN = -1;
 
